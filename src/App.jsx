@@ -40,6 +40,79 @@ const THEMES = [
   { id: 'orange', name: 'サンセットオレンジ', icon: '🍊', color: '#ea580c', desc: '元気で活発な太陽の光' },
 ]
 
+// 説明画像（PNG生成用）のサンプル階段データ：全状態（完了・境界線・現在地・未着手・GOAL）を1枚に網羅
+const GUIDE_IMAGE_SAMPLE_STAIRS = [
+  {
+    id: 'guide-s1',
+    name: 'パース本1章',
+    stageName: '【1ヶ月目】',
+    statusClass: 'filled',
+    icon: '✓',
+    pin: { num: '⑤', label: '完了済み (✓)', variant: 'done' },
+  },
+  {
+    id: 'guide-s2',
+    name: 'ラフ3パターン',
+    stageName: '【1ヶ月目】',
+    statusClass: 'filled',
+    icon: '✓',
+    isBoundary: true,
+    nextStageName: '【2ヶ月目】',
+    boundaryPin: { num: '⑥', label: '月の区切り線' },
+  },
+  {
+    id: 'guide-s3',
+    name: '線画と下塗り',
+    stageName: '【2ヶ月目】',
+    statusClass: 'filled',
+    icon: '✓',
+  },
+  {
+    id: 'guide-s4',
+    name: '背景1枚目',
+    stageName: '【2ヶ月目】',
+    statusClass: 'current',
+    icon: '★',
+    isBoundary: true,
+    nextStageName: '【3ヶ月目】',
+    pin: { num: '⑦', label: 'いま挑戦中 (★)', variant: 'current' },
+  },
+  {
+    id: 'guide-s5',
+    name: '背景2枚目',
+    stageName: '【3ヶ月目】',
+    statusClass: 'future',
+    icon: '○',
+  },
+  {
+    id: 'guide-s6',
+    name: '光と影表現',
+    stageName: '【3ヶ月目】',
+    statusClass: 'future',
+    icon: '○',
+    pin: { num: '⑧', label: 'これから (○)', variant: 'future' },
+  },
+  {
+    id: 'guide-s7',
+    name: '背景3枚目',
+    stageName: '【3ヶ月目】',
+    statusClass: 'future',
+    icon: '○',
+  },
+]
+
+const GUIDE_IMAGE_LEGEND = [
+  { num: '①', title: '投稿者名 (ADVENTURER)', desc: '誰の進捗レポートか名前を表示します（設定から変更・非表示可）' },
+  { num: '②', title: '最終目標と詳細メモ', desc: '達成したいゴール・伸ばしたいスキル・活動報告目標・期限を表示' },
+  { num: '③', title: '全体の達成率 ＆ ゲージ', desc: '全タスクのうち何％・何個クリアしたかの総合進捗を表示' },
+  { num: '④', title: '月ごとの進捗カード', desc: '1ヶ月目〜3ヶ月目それぞれの達成率と完了タスク数を表示' },
+  { num: '⑤', title: '完了した階段 (テーマ色)', desc: 'クリアしたタスク数に応じて下から順番にテーマ色で塗られます' },
+  { num: '⑥', title: '月の区切り境界線', desc: '月ごとの切り替えタイミングを示す縦のラインです' },
+  { num: '⑦', title: 'いま挑戦中の段 (金色★)', desc: '現在取り組んでいる次の1歩です。★マークが目印です' },
+  { num: '⑧', title: 'これからの段 (グレー○)', desc: '今後取り組む予定の未完了タスクが階段として並びます' },
+  { num: '⑨', title: 'GOAL地点 (🏁)', desc: 'すべてのタスクを達成すると、右端のゴールフラッグに到達！' },
+]
+
 const GUIDE_STEPS = [
   {
     step: 1,
@@ -299,6 +372,7 @@ function renderGuideIllustration(type) {
 function App() {
   const exportRef = useRef(null)
   const exportOffscreenRef = useRef(null)
+  const guideExportOffscreenRef = useRef(null)
 
   // ユーザー設定ステート（ユーザー名・テーマカラー）
   const [userName, setUserName] = useState(() => {
@@ -327,6 +401,15 @@ function App() {
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [isGuideOpen, setIsGuideOpen] = useState(false)
+  const [isGeneratingGuideImg, setIsGeneratingGuideImg] = useState(false)
+  const [guidePreviewData, setGuidePreviewData] = useState(null)
+
+  const guidePreviewUrl =
+    guidePreviewData &&
+    guidePreviewData.theme === theme &&
+    guidePreviewData.userName === userName
+      ? guidePreviewData.url
+      : ''
 
   const handleExportImage = async () => {
     // 画像専用レイアウト（全段展開・余白付き）をキャプチャする
@@ -350,6 +433,60 @@ function App() {
     } catch (error) {
       console.error('画像の保存に失敗しました:', error)
       alert('画像の保存に失敗しました。')
+    }
+  }
+
+  // 説明書付属：画像の見方ガイド（説明画像PNG）を生成・ダウンロード
+  const handleExportGuideImage = async () => {
+    const targetElement = guideExportOffscreenRef.current
+    if (!targetElement || isGeneratingGuideImg) return
+
+    setIsGeneratingGuideImg(true)
+    try {
+      const dataUrl = await toPng(targetElement, {
+        backgroundColor: '#ffffff',
+        pixelRatio: 2,
+        cacheBust: true,
+      })
+
+      setGuidePreviewData({ url: dataUrl, theme, userName })
+
+      const link = document.createElement('a')
+      link.download = 'progress-quest-image-guide.png'
+      link.href = dataUrl
+      link.click()
+    } catch (error) {
+      console.error('説明画像の生成に失敗しました:', error)
+      alert('説明画像の生成に失敗しました。')
+    } finally {
+      setIsGeneratingGuideImg(false)
+    }
+  }
+
+  const handleShareGuideImage = async () => {
+    if (!guidePreviewUrl) return
+    try {
+      const res = await fetch(guidePreviewUrl)
+      const blob = await res.blob()
+      const file = new File([blob], 'progress-quest-image-guide.png', {
+        type: 'image/png',
+      })
+
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: 'Progress Quest 進捗画像の見方ガイド',
+        })
+      } else {
+        const link = document.createElement('a')
+        link.download = 'progress-quest-image-guide.png'
+        link.href = guidePreviewUrl
+        link.click()
+      }
+    } catch (error) {
+      if (error?.name !== 'AbortError') {
+        console.error('共有に失敗しました:', error)
+      }
     }
   }
 
@@ -1830,6 +1967,66 @@ function App() {
             </div>
 
             <div className="guide-steps-scroll">
+              {/* ── 説明書付属機能：生成される進捗画像の「見方図解」PNG生成パネル ── */}
+              <div className="guide-addon-card">
+                <div className="guide-addon-header">
+                  <div className="guide-addon-badge-row">
+                    <span className="guide-addon-tag">📎 説明書 付属機能</span>
+                    <span className="guide-addon-theme-note">
+                      現在のテーマカラーで作成されます
+                    </span>
+                  </div>
+                  <h3>🗺️ 生成される進捗画像の「見方図解」を作る（PNG）</h3>
+                  <p className="guide-addon-desc">
+                    「📷 画像を保存」で書き出される進捗レポートのデザインそのままに、<strong>どこが何を表しているかが一目でわかる図解画像（PNG）</strong>を生成してダウンロードします。ご自身の確認用や、Discordで初めて画像を見せる仲間への共有にも便利です！
+                  </p>
+                </div>
+
+                <div className="guide-addon-actions">
+                  <button
+                    type="button"
+                    className="guide-addon-btn"
+                    onClick={handleExportGuideImage}
+                    disabled={isGeneratingGuideImg}
+                  >
+                    {isGeneratingGuideImg
+                      ? '⏳ 説明画像を作成しています...'
+                      : '🖼️ 画像の見方ガイドを作成・ダウンロード (PNG)'}
+                  </button>
+                  {guidePreviewUrl && (
+                    <>
+                      <button
+                        type="button"
+                        className="guide-addon-sub-btn"
+                        onClick={handleShareGuideImage}
+                      >
+                        📤 共有 / スマホに保存
+                      </button>
+                      <button
+                        type="button"
+                        className="guide-addon-close-preview-btn"
+                        onClick={() => setGuidePreviewData(null)}
+                      >
+                        プレビューを閉じる
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                {guidePreviewUrl && (
+                  <div className="guide-preview-box">
+                    <p className="guide-preview-caption">
+                      ✓ 説明画像（PNG）を生成しました！（iPhone/スマホの場合は下の画像を長押しして「写真に追加」でも保存できます）
+                    </p>
+                    <img
+                      src={guidePreviewUrl}
+                      alt="Progress Quest 進捗画像の見方ガイド"
+                      className="guide-preview-img"
+                    />
+                  </div>
+                )}
+              </div>
+
               <div className="guide-steps-grid">
                 {GUIDE_STEPS.map((stepItem) => (
                   <div key={stepItem.step} className="guide-step-card">
@@ -1856,6 +2053,26 @@ function App() {
                         </li>
                       ))}
                     </ul>
+
+                    {stepItem.step === 7 && (
+                      <div className="guide-step-extra-action">
+                        <button
+                          type="button"
+                          className="guide-step-png-btn"
+                          onClick={handleExportGuideImage}
+                          disabled={isGeneratingGuideImg}
+                        >
+                          {isGeneratingGuideImg
+                            ? '⏳ 説明画像を作成中...'
+                            : '🖼️ この画像の見方ガイド（説明画像PNG）をダウンロード'}
+                        </button>
+                        {guidePreviewUrl && (
+                          <p className="guide-step-saved-note">
+                            ✓ 説明画像（PNG）を作成・ダウンロードしました（ガイド上部にプレビューを表示しています）
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -2051,6 +2268,248 @@ function App() {
           <div className="export-card-footer">
             <span>小さな積み重ねが、大きな成果につながる。</span>
             <span>✦ Progress Quest</span>
+          </div>
+        </div>
+
+        {/* ── 説明書付属：画像の見方ガイド（説明画像PNG生成用オフスクリーンDOM） ── */}
+        <div
+          className="guide-export-canvas-outer"
+          ref={guideExportOffscreenRef}
+          data-theme={theme}
+        >
+          {/* 最上部タイトルバナー */}
+          <div className="guide-export-top-banner">
+            <div className="guide-export-title-area">
+              <span className="guide-export-kicker">HOW TO READ PROGRESS REPORT</span>
+              <h2>📖 進捗レポート画像の見方ガイド</h2>
+              <p>
+                「Progress Quest」で書き出した画像が何を表しているか、ひと目で分かる図解シートです。
+              </p>
+            </div>
+            <div className="guide-export-theme-pill">
+              <span>{THEMES.find((t) => t.id === theme)?.icon || '🌿'}</span>
+              <span>{THEMES.find((t) => t.id === theme)?.name || 'ミントグリーン'}</span>
+            </div>
+          </div>
+
+          {/* 中段：実際の進捗画像デザインをベースにしたサンプル図解カード */}
+          <div className="guide-export-sample-card">
+            {/* ヘッダー ＋ ① 投稿者名注釈 */}
+            <div className="export-card-header guide-annotated-header">
+              <div className="export-brand">
+                <span className="export-brand-icon">✦</span>
+                <span className="export-brand-title">Progress Quest</span>
+                <span className="export-brand-sub">冒険の進捗レポート</span>
+              </div>
+              <div className="export-header-right guide-header-right-wrap">
+                <span className="export-user-badge guide-highlighted-box">
+                  ADVENTURER: <strong>{userName.trim() || 'ハルタ'}</strong>
+                </span>
+                <span className="export-date-badge">PROGRESS REPORT</span>
+                <span className="guide-callout-badge inline">
+                  <span className="callout-num">①</span>
+                  <span>投稿者名</span>
+                </span>
+              </div>
+            </div>
+
+            {/* クエスト情報 ＋ ② 最終目標注釈 */}
+            <div className="guide-annotated-section two-col">
+              <div className="export-quest-info">
+                <p className="section-label">CURRENT QUEST</p>
+                <h2 className="export-quest-title">背景イラストを3枚完成させる</h2>
+                <div className="export-meta-container">
+                  <div className="template-goal-meta">
+                    <div className="meta-row">
+                      <span className="meta-badge">伸ばしたいスキル</span>
+                      <span className="meta-text">背景パースの基礎と光の表現</span>
+                    </div>
+                    <div className="meta-row highlight">
+                      <span className="meta-badge server">BCC本サーバーへの活動報告目標</span>
+                      <span className="meta-text">月1回のVC参加と作品投稿</span>
+                    </div>
+                    <div className="meta-row">
+                      <span className="meta-badge">期限</span>
+                      <span className="meta-text">〜 12月31日</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div className="guide-callout-box">
+                <span className="callout-num">②</span>
+                <div>
+                  <strong>最終目標と詳細メモ</strong>
+                  <p>目標タイトル・伸ばしたいスキル・サーバー活動目標・最終期限がまとまって表示されます。</p>
+                </div>
+              </div>
+            </div>
+
+            {/* 進捗サマリー＆全体バー ＋ ③ 注釈 */}
+            <div className="guide-annotated-summary-block">
+              <div className="guide-summary-row">
+                <div className="progress-summary export-summary guide-sample-summary">
+                  <div>
+                    <span className="progress-label">全体の進捗</span>
+                    <div className="progress-number">
+                      43<span>%</span>
+                    </div>
+                  </div>
+                  <div className="progress-info">
+                    <span>完了したタスク</span>
+                    <strong>3 / 7</strong>
+                  </div>
+                </div>
+                <div className="guide-callout-box compact">
+                  <span className="callout-num">③</span>
+                  <div>
+                    <strong>全体の達成率 ＆ 進捗ゲージ</strong>
+                    <p>全タスクに対する現在のクリア割合（％）と完了数です。</p>
+                  </div>
+                </div>
+              </div>
+              <div className="progress-bar export-progress-bar">
+                <div className="progress-bar-fill" style={{ width: '43%' }} />
+              </div>
+            </div>
+
+            {/* 月別進捗ピル ＋ ④ 注釈 */}
+            <div className="guide-annotated-pills-block">
+              <div className="guide-section-callout-bar">
+                <span className="guide-callout-badge">
+                  <span className="callout-num">④</span>
+                  <span>月ごとの進捗カード（各月の達成率と完了タスク数）</span>
+                </span>
+              </div>
+              <div className="stages-progress-pills export-pills">
+                <div className="stage-pill completed">
+                  <div className="stage-pill-header">
+                    <span className="stage-pill-name">【1ヶ月目】</span>
+                    <span className="stage-pill-percent">100%</span>
+                  </div>
+                  <div className="stage-pill-bar">
+                    <div className="stage-pill-bar-fill" style={{ width: '100%' }} />
+                  </div>
+                  <span className="stage-pill-count">2 / 2 完了</span>
+                </div>
+                <div className="stage-pill">
+                  <div className="stage-pill-header">
+                    <span className="stage-pill-name">【2ヶ月目】</span>
+                    <span className="stage-pill-percent">50%</span>
+                  </div>
+                  <div className="stage-pill-bar">
+                    <div className="stage-pill-bar-fill" style={{ width: '50%' }} />
+                  </div>
+                  <span className="stage-pill-count">1 / 2 完了</span>
+                </div>
+                <div className="stage-pill">
+                  <div className="stage-pill-header">
+                    <span className="stage-pill-name">【3ヶ月目】</span>
+                    <span className="stage-pill-percent">0%</span>
+                  </div>
+                  <div className="stage-pill-bar">
+                    <div className="stage-pill-bar-fill" style={{ width: '0%' }} />
+                  </div>
+                  <span className="stage-pill-count">0 / 3 完了</span>
+                </div>
+              </div>
+            </div>
+
+            {/* 階段グラフ（実際の階段レイアウト＋直上にピン⑤⑥⑦⑧⑨を配置） */}
+            <div className="guide-annotated-staircase-wrap">
+              <div className="staircase export-staircase-view guide-sample-staircase">
+                {GUIDE_IMAGE_SAMPLE_STAIRS.map((item, index) => {
+                  const totalStairs = GUIDE_IMAGE_SAMPLE_STAIRS.length
+                  const stairHeight = 82 + (index / (totalStairs - 1)) * 120
+
+                  return (
+                    <div key={item.id} className="stair-item-group guide-stair-group">
+                      <div className="guide-stair-cell">
+                        {item.pin && (
+                          <div className={`guide-stair-pin ${item.pin.variant}`}>
+                            <span className="pin-badge">
+                              <span className="pin-num">{item.pin.num}</span>
+                              <span>{item.pin.label}</span>
+                            </span>
+                            <span className="pin-stem" />
+                          </div>
+                        )}
+                        <div
+                          className={`stair ${item.statusClass}`}
+                          style={{ height: `${stairHeight}px` }}
+                        >
+                          <div className="stair-content">
+                            <span className="stair-icon">{item.icon}</span>
+                            <span className="stair-name">{item.name}</span>
+                            <span className="stair-stage-tag">{item.stageName}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {item.isBoundary && (
+                        <div className="stair-stage-divider guide-divider-cell">
+                          {item.boundaryPin && (
+                            <div className="guide-stair-pin divider">
+                              <span className="pin-badge">
+                                <span className="pin-num">{item.boundaryPin.num}</span>
+                                <span>{item.boundaryPin.label}</span>
+                              </span>
+                              <span className="pin-stem" />
+                            </div>
+                          )}
+                          <div className="divider-vertical-line" />
+                          <span className="divider-stage-badge">
+                            {item.nextStageName}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+
+                <div className="guide-goal-cell">
+                  <div className="guide-stair-pin goal">
+                    <span className="pin-badge">
+                      <span className="pin-num">⑨</span>
+                      <span>GOAL地点!</span>
+                    </span>
+                    <span className="pin-stem" />
+                  </div>
+                  <div className="goal-flag">
+                    <span className="flag-icon">🏁</span>
+                    <span className="flag-label">GOAL</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* サンプルカード内フッター */}
+            <div className="export-card-footer">
+              <span>小さな積み重ねが、大きな成果につながる。</span>
+              <span>✦ Progress Quest</span>
+            </div>
+          </div>
+
+          {/* 下部：ひと目でわかる凡例まとめパネル（①〜⑨の3x3グリッド） */}
+          <div className="guide-export-legend">
+            <div className="guide-legend-title-row">
+              <h3>💡 各パーツの意味まとめ（1段＝1タスクの階段で進捗を表示！）</h3>
+              <div className="guide-color-chips">
+                <span className="g-chip done">■ テーマ色(✓)：完了</span>
+                <span className="g-chip current">■ 金色(★)：いま挑戦中</span>
+                <span className="g-chip future">■ グレー(○)：これから</span>
+              </div>
+            </div>
+            <div className="guide-legend-grid">
+              {GUIDE_IMAGE_LEGEND.map((item) => (
+                <div key={item.num} className="guide-legend-item">
+                  <span className="legend-num">{item.num}</span>
+                  <div className="legend-body">
+                    <strong>{item.title}</strong>
+                    <p>{item.desc}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>
