@@ -101,18 +101,6 @@ const GUIDE_IMAGE_SAMPLE_STAIRS = [
   },
 ]
 
-const GUIDE_IMAGE_LEGEND = [
-  { num: '①', title: '投稿者名 (ADVENTURER)', desc: '誰の進捗レポートか名前を表示します（設定から変更・非表示可）' },
-  { num: '②', title: '最終目標と詳細メモ', desc: '達成したいゴール・伸ばしたいスキル・活動報告目標・期限を表示' },
-  { num: '③', title: '全体の達成率 ＆ ゲージ', desc: '全タスクのうち何％・何個クリアしたかの総合進捗を表示' },
-  { num: '④', title: '月ごとの進捗カード', desc: '1ヶ月目〜3ヶ月目それぞれの達成率と完了タスク数を表示' },
-  { num: '⑤', title: '完了した階段 (テーマ色)', desc: 'クリアしたタスク数に応じて下から順番にテーマ色で塗られます' },
-  { num: '⑥', title: '月の区切り境界線', desc: '月ごとの切り替えタイミングを示す縦のラインです' },
-  { num: '⑦', title: 'いま挑戦中の段 (金色★)', desc: '現在取り組んでいる次の1歩です。★マークが目印です' },
-  { num: '⑧', title: 'これからの段 (グレー○)', desc: '今後取り組む予定の未完了タスクが階段として並びます' },
-  { num: '⑨', title: 'GOAL地点 (🏁)', desc: 'すべてのタスクを達成すると、右端のゴールフラッグに到達！' },
-]
-
 const GUIDE_STEPS = [
   {
     step: 1,
@@ -2286,10 +2274,6 @@ function App() {
                 「Progress Quest」で書き出した画像が何を表しているか、ひと目で分かる図解シートです。
               </p>
             </div>
-            <div className="guide-export-theme-pill">
-              <span>{THEMES.find((t) => t.id === theme)?.icon || '🌿'}</span>
-              <span>{THEMES.find((t) => t.id === theme)?.name || 'ミントグリーン'}</span>
-            </div>
           </div>
 
           {/* 中段：実際の進捗画像デザインをベースにしたサンプル図解カード */}
@@ -2486,29 +2470,6 @@ function App() {
             <div className="export-card-footer">
               <span>小さな積み重ねが、大きな成果につながる。</span>
               <span>✦ Progress Quest</span>
-            </div>
-          </div>
-
-          {/* 下部：ひと目でわかる凡例まとめパネル（①〜⑨の3x3グリッド） */}
-          <div className="guide-export-legend">
-            <div className="guide-legend-title-row">
-              <h3>💡 各パーツの意味まとめ（1段＝1タスクの階段で進捗を表示！）</h3>
-              <div className="guide-color-chips">
-                <span className="g-chip done">■ テーマ色(✓)：完了</span>
-                <span className="g-chip current">■ 金色(★)：いま挑戦中</span>
-                <span className="g-chip future">■ グレー(○)：これから</span>
-              </div>
-            </div>
-            <div className="guide-legend-grid">
-              {GUIDE_IMAGE_LEGEND.map((item) => (
-                <div key={item.num} className="guide-legend-item">
-                  <span className="legend-num">{item.num}</span>
-                  <div className="legend-body">
-                    <strong>{item.title}</strong>
-                    <p>{item.desc}</p>
-                  </div>
-                </div>
-              ))}
             </div>
           </div>
         </div>
