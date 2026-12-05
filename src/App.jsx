@@ -1,6 +1,14 @@
 import { useState, useEffect, useRef } from 'react'
 import { toPng } from 'html-to-image'
 import { parseTemplate, convertToProgressAppData } from './utils/templateParser'
+import {
+  normalizeGoal,
+  normalizeTasks,
+  normalizeReflections,
+  normalizeBackupData,
+  reconstructTemplateText,
+  mergeTaskDoneStatus,
+} from './utils/dataCompat'
 import './App.css'
 
 const DEFAULT_TEMPLATE_TEXT = `① 伸ばしたいスキル・分野or達成したいこと：
@@ -494,12 +502,20 @@ function App() {
   const [templateError, setTemplateError] = useState('')
   const [editedTemplateData, setEditedTemplateData] = useState(null)
   const [newStageTaskText, setNewStageTaskText] = useState({ 0: '', 1: '', 2: '' })
+  const [isReanalyzingExisting, setIsReanalyzingExisting] = useState(false)
 
-  // 保存データ用ステート
+  // 登録済み目標の編集モーダル用ステート（タスク以外の目標項目・元文章編集）
+  const [isEditGoalOpen, setIsEditGoalOpen] = useState(false)
+  const [editTab, setEditTab] = useState('global') // 'global' | 'stages' | 'raw'
+  const [editDraftGoal, setEditDraftGoal] = useState(null)
+  const [editRawText, setEditRawText] = useState('')
+  const [editRawError, setEditRawError] = useState('')
+
+  // 保存データ用ステート（旧バージョンの保存データも互換変換して安全に読み込む）
   const [registeredGoal, setRegisteredGoal] = useState(() => {
     try {
       const savedGoal = localStorage.getItem('progressQuestGoal')
-      return savedGoal ? JSON.parse(savedGoal) : null
+      return savedGoal ? normalizeGoal(JSON.parse(savedGoal)) : null
     } catch {
       return null
     }
@@ -514,7 +530,7 @@ function App() {
   const [deliverableTasks, setDeliverableTasks] = useState(() => {
     try {
       const savedTasks = localStorage.getItem('progressQuestTasks')
-      return savedTasks ? JSON.parse(savedTasks) : {}
+      return savedTasks ? normalizeTasks(JSON.parse(savedTasks)) : {}
     } catch {
       return {}
     }
@@ -527,7 +543,7 @@ function App() {
   const [deliverableReflections, setDeliverableReflections] = useState(() => {
     try {
       const saved = localStorage.getItem('progressQuestReflections')
-      return saved ? JSON.parse(saved) : {}
+      return saved ? normalizeReflections(JSON.parse(saved)) : {}
     } catch {
       return {}
     }
@@ -542,6 +558,8 @@ function App() {
 
   const [selectedDeliverableIndex, setSelectedDeliverableIndex] = useState(0)
   const [newTaskName, setNewTaskName] = useState('')
+  const [editingTaskIndex, setEditingTaskIndex] = useState(null)
+  const [editingTaskText, setEditingTaskText] = useState('')
 
   // 手動で目標を作成する処理
   const handleCreateGoal = () => {
@@ -564,6 +582,7 @@ function App() {
     setDeliverableTasks({})
     setDeliverableReflections({})
     setSelectedDeliverableIndex(0)
+    setEditingTaskIndex(null)
     setIsFormOpen(false)
   }
 
@@ -656,9 +675,9 @@ function App() {
     setNewStageTaskText((prev) => ({ ...prev, [stageIndex]: '' }))
   }
 
-  // 確認後に登録を実行する処理
+  // 確認後に登録・または既存目標の元文章からの更新を実行する処理
   const handleConfirmTemplateGoal = () => {
-    if (registeredGoal) {
+    if (registeredGoal && !isReanalyzingExisting) {
       const confirmOverwrite = window.confirm(
         '現在の目標とタスクが上書きされます。よろしいですか？'
       )
@@ -668,15 +687,124 @@ function App() {
     const appData = convertToProgressAppData(editedTemplateData)
     if (!appData) return
 
-    setRegisteredGoal(appData.goal)
-    setDeliverableTasks(appData.tasks)
-    setDeliverableReflections(appData.reflections)
-    setSelectedDeliverableIndex(0)
+    // 登録した最初の文章（テンプレート原文）をそのまま保存して残す
+    const goalToSave = {
+      ...appData.goal,
+      rawTemplateText: templateRawText,
+    }
 
+    if (isReanalyzingExisting) {
+      // 既存の達成チェック状態（done）と振り返りを極力引き継ぐ
+      const mergedTasks = mergeTaskDoneStatus(appData.tasks, deliverableTasks)
+      const mergedReflections = { ...deliverableReflections }
+      Object.entries(appData.reflections || {}).forEach(([k, v]) => {
+        if (v && v.trim() !== '') {
+          mergedReflections[k] = v
+        }
+      })
+      setRegisteredGoal(goalToSave)
+      setDeliverableTasks(mergedTasks)
+      setDeliverableReflections(mergedReflections)
+    } else {
+      setRegisteredGoal(goalToSave)
+      setDeliverableTasks(appData.tasks)
+      setDeliverableReflections(appData.reflections)
+      setSelectedDeliverableIndex(0)
+    }
+
+    setEditingTaskIndex(null)
     setIsTemplateModalOpen(false)
+    setIsReanalyzingExisting(false)
     setTemplateStep('input')
     setTemplateRawText('')
     setEditedTemplateData(null)
+  }
+
+  // 目標・元文章の編集モーダルを開く
+  const handleOpenEditGoal = (initialTab = 'global') => {
+    const baseGoal = registeredGoal
+      ? normalizeGoal(JSON.parse(JSON.stringify(registeredGoal)))
+      : normalizeGoal({
+          title: '背景イラストを3枚完成させる',
+          type: 'manual',
+          deliverableCount: 3,
+          deliverableNames: ['制作物 01', '制作物 02', '制作物 03'],
+          deadline: '',
+          description: '',
+        })
+
+    const initialRaw = reconstructTemplateText(
+      baseGoal,
+      deliverableTasks,
+      deliverableReflections
+    )
+
+    setEditDraftGoal(baseGoal)
+    setEditRawText(initialRaw)
+    setEditRawError('')
+    setEditTab(initialTab)
+    setIsEditGoalOpen(true)
+  }
+
+  // 編集フォームの通常項目を保存（既存のタスク・振り返り・元文章は維持）
+  const handleSaveEditedGoal = () => {
+    if (!editDraftGoal || !editDraftGoal.title.trim()) return
+
+    const updated = normalizeGoal({
+      ...editDraftGoal,
+      title: editDraftGoal.title.trim(),
+      rawTemplateText:
+        editDraftGoal.rawTemplateText ||
+        registeredGoal?.rawTemplateText ||
+        undefined,
+    })
+
+    setRegisteredGoal(updated)
+    if (selectedDeliverableIndex >= updated.deliverableCount) {
+      setSelectedDeliverableIndex(0)
+    }
+    setIsEditGoalOpen(false)
+  }
+
+  // 元文章タブ：文章メモだけを上書き保存（タスクや他項目は変更しない）
+  const handleSaveRawTextOnly = () => {
+    if (!editRawText.trim()) {
+      setEditRawError('文章が空です。内容を入力してください。')
+      return
+    }
+    const base = registeredGoal
+      ? normalizeGoal(registeredGoal)
+      : normalizeGoal(editDraftGoal)
+    if (!base) return
+
+    setRegisteredGoal({
+      ...base,
+      rawTemplateText: editRawText,
+    })
+    setEditRawError('')
+    setIsEditGoalOpen(false)
+  }
+
+  // 元文章タブ：修正した文章を再解析して確認画面へ進む
+  const handleReparseFromEditRaw = () => {
+    if (!editRawText.trim()) {
+      setEditRawError('テンプレート文章を入力してください。')
+      return
+    }
+    const result = parseTemplate(editRawText)
+    if (!result.success) {
+      setEditRawError(result.error || '解析に失敗しました。')
+      return
+    }
+
+    setEditRawError('')
+    setTemplateRawText(editRawText)
+    setEditedTemplateData(result.data)
+    setIsReanalyzingExisting(true)
+    setIsEditGoalOpen(false)
+    setConfirmTab('stages')
+    setTemplateStep('confirm')
+    setIsTemplateModalOpen(true)
   }
 
   const stageCount = registeredGoal ? registeredGoal.deliverableCount : 3
@@ -858,13 +986,42 @@ function App() {
         prev[selectedDeliverableIndex] || []
       ).filter((_, index) => index !== taskIndex),
     }))
+    if (editingTaskIndex === taskIndex) {
+      setEditingTaskIndex(null)
+      setEditingTaskText('')
+    }
+  }
+
+  const handleStartEditTask = (taskIndex, currentName) => {
+    setEditingTaskIndex(taskIndex)
+    setEditingTaskText(currentName)
+  }
+
+  const handleSaveEditTask = (taskIndex) => {
+    const trimmed = editingTaskText.trim()
+    if (!trimmed) return
+    setDeliverableTasks((prev) => ({
+      ...prev,
+      [selectedDeliverableIndex]: (
+        prev[selectedDeliverableIndex] || []
+      ).map((task, index) =>
+        index === taskIndex ? { ...task, name: trimmed } : task
+      ),
+    }))
+    setEditingTaskIndex(null)
+    setEditingTaskText('')
+  }
+
+  const handleCancelEditTask = () => {
+    setEditingTaskIndex(null)
+    setEditingTaskText('')
   }
 
   // データのバックアップ書き出し（JSONダウンロード）
   const handleExportDataBackup = () => {
     try {
       const backupData = {
-        version: '1.0',
+        version: '1.1',
         exportedAt: new Date().toISOString(),
         userName,
         theme,
@@ -872,22 +1029,23 @@ function App() {
         deliverableTasks,
         deliverableReflections,
       }
-      const dataStr =
-        'data:text/json;charset=utf-8,' +
-        encodeURIComponent(JSON.stringify(backupData, null, 2))
+      const jsonText = JSON.stringify(backupData, null, 2)
+      const blob = new Blob([jsonText], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
       const downloadAnchor = document.createElement('a')
-      downloadAnchor.setAttribute('href', dataStr)
+      downloadAnchor.setAttribute('href', url)
       downloadAnchor.setAttribute(
         'download',
         `progress-quest-backup-${new Date().toISOString().slice(0, 10)}.json`
       )
       downloadAnchor.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch {
       alert('バックアップの書き出しに失敗しました。')
     }
   }
 
-  // データの復元読み込み（JSONファイル選択）
+  // データの復元読み込み（JSONファイル選択：旧バージョン形式にも自動対応）
   const handleImportDataBackup = (e) => {
     const file = e.target.files?.[0]
     if (!file) return
@@ -895,24 +1053,26 @@ function App() {
     const reader = new FileReader()
     reader.onload = (event) => {
       try {
-        const imported = JSON.parse(event.target?.result)
-        if (!imported) throw new Error('Invalid JSON')
+        const rawParsed = JSON.parse(event.target?.result)
+        const normalized = normalizeBackupData(rawParsed)
 
         const ok = window.confirm(
           '現在のデータがバックアップファイルの内容で上書きされます。よろしいですか？'
         )
         if (!ok) return
 
-        if (imported.userName !== undefined) setUserName(imported.userName)
-        if (imported.theme !== undefined) setTheme(imported.theme)
-        if (imported.registeredGoal !== undefined)
-          setRegisteredGoal(imported.registeredGoal)
-        if (imported.deliverableTasks !== undefined)
-          setDeliverableTasks(imported.deliverableTasks)
-        if (imported.deliverableReflections !== undefined)
-          setDeliverableReflections(imported.deliverableReflections)
+        if (normalized.userName !== undefined) setUserName(normalized.userName)
+        if (normalized.theme !== undefined) setTheme(normalized.theme)
+        if (normalized.registeredGoal !== undefined)
+          setRegisteredGoal(normalized.registeredGoal)
+        if (normalized.deliverableTasks !== undefined)
+          setDeliverableTasks(normalized.deliverableTasks)
+        if (normalized.deliverableReflections !== undefined)
+          setDeliverableReflections(normalized.deliverableReflections)
 
-        alert('データを正常に復元しました！')
+        setSelectedDeliverableIndex(0)
+        setEditingTaskIndex(null)
+        alert('データを正常に復元しました！（以前のバージョンのデータも最新形式でご利用いただけます）')
         setIsSettingsOpen(false)
       } catch {
         alert(
@@ -921,6 +1081,7 @@ function App() {
       }
     }
     reader.readAsText(file)
+    e.target.value = ''
   }
 
   // 選択中ステージの追加情報
@@ -976,13 +1137,33 @@ function App() {
           </p>
         </section>
 
-        <button
-          type="button"
-          className="export-button"
-          onClick={handleExportImage}
-        >
-          📷 画像を保存
-        </button>
+        <div className="top-action-bar">
+          {registeredGoal && (
+            <div className="goal-quick-edit-actions">
+              <button
+                type="button"
+                className="edit-goal-quick-btn"
+                onClick={() => handleOpenEditGoal('global')}
+              >
+                ✏️ 目標・各月を修正
+              </button>
+              <button
+                type="button"
+                className="edit-raw-quick-btn"
+                onClick={() => handleOpenEditGoal('raw')}
+              >
+                📝 最初の文章を見る・修正
+              </button>
+            </div>
+          )}
+          <button
+            type="button"
+            className="export-button"
+            onClick={handleExportImage}
+          >
+            📷 画像を保存
+          </button>
+        </div>
 
         <section className="goal-card">
           {/* PNG画像保存の対象エリア（最終目標・伸ばしたいスキル・BCC報告目標・期限・進捗率・階段グラフのみを含む） */}
@@ -1020,12 +1201,24 @@ function App() {
                       )}
                     </div>
                   ) : (
-                    <>
-                      <span>制作物：{registeredGoal.deliverableCount}個</span>
+                    <div className="template-goal-meta">
+                      <div className="meta-row">
+                        <span className="meta-badge">制作物</span>
+                        <span className="meta-text">{registeredGoal.deliverableCount}個</span>
+                      </div>
                       {registeredGoal.deadline && (
-                        <span>期限：{registeredGoal.deadline}</span>
+                        <div className="meta-row">
+                          <span className="meta-badge">期限</span>
+                          <span className="meta-text">{registeredGoal.deadline}</span>
+                        </div>
                       )}
-                    </>
+                      {registeredGoal.description && (
+                        <div className="meta-row">
+                          <span className="meta-badge">目標の説明</span>
+                          <span className="meta-text">{registeredGoal.description}</span>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               )}
@@ -1059,7 +1252,10 @@ function App() {
                 className={`stage-pill ${
                   selectedDeliverableIndex === s.stageIndex ? 'active' : ''
                 } ${s.isCompleted ? 'completed' : ''}`}
-                onClick={() => setSelectedDeliverableIndex(s.stageIndex)}
+                onClick={() => {
+                  setSelectedDeliverableIndex(s.stageIndex)
+                  setEditingTaskIndex(null)
+                }}
                 title={`${s.stageName}を選択`}
               >
                 <div className="stage-pill-header">
@@ -1122,7 +1318,10 @@ function App() {
                         isStageSelected ? 'selected' : ''
                       }`}
                       style={{ height: `${stairHeight}px` }}
-                      onClick={() => setSelectedDeliverableIndex(item.stageIndex)}
+                      onClick={() => {
+                        setSelectedDeliverableIndex(item.stageIndex)
+                        setEditingTaskIndex(null)
+                      }}
                       title={`${item.stageName}: ${item.name}`}
                     >
                       <div className="stair-content">
@@ -1176,6 +1375,11 @@ function App() {
                     {currentStageInfo.targetState && (
                       <p className="stage-target-state">
                         <strong>なりたい状態：</strong>{currentStageInfo.targetState}
+                      </p>
+                    )}
+                    {currentStageInfo.targetNumber && (
+                      <p className="stage-target-state">
+                        <strong>数字の目安：</strong>{currentStageInfo.targetNumber}
                       </p>
                     )}
                     {currentStageInfo.periodText && (
@@ -1242,17 +1446,63 @@ function App() {
                       checked={task.done}
                       onChange={() => handleToggleTask(index)}
                     />
-                    <span className={task.done ? 'task-done' : ''}>
-                      {task.name}
-                    </span>
-                    <button
-                      type="button"
-                      className="task-delete-button"
-                      onClick={() => handleDeleteTask(index)}
-                      aria-label={`${task.name}を削除`}
-                    >
-                      削除
-                    </button>
+                    {editingTaskIndex === index ? (
+                      <div className="task-inline-edit">
+                        <input
+                          type="text"
+                          className="task-inline-input"
+                          value={editingTaskText}
+                          onChange={(e) => setEditingTaskText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault()
+                              handleSaveEditTask(index)
+                            } else if (e.key === 'Escape') {
+                              handleCancelEditTask()
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="task-inline-save-btn"
+                          disabled={!editingTaskText.trim()}
+                          onClick={() => handleSaveEditTask(index)}
+                        >
+                          保存
+                        </button>
+                        <button
+                          type="button"
+                          className="task-inline-cancel-btn"
+                          onClick={handleCancelEditTask}
+                        >
+                          戻る
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <span className={task.done ? 'task-done' : ''}>
+                          {task.name}
+                        </span>
+                        <div className="task-item-actions">
+                          <button
+                            type="button"
+                            className="task-edit-button"
+                            onClick={() => handleStartEditTask(index, task.name)}
+                            aria-label={`${task.name}を編集`}
+                          >
+                            編集
+                          </button>
+                          <button
+                            type="button"
+                            className="task-delete-button"
+                            onClick={() => handleDeleteTask(index)}
+                            aria-label={`${task.name}を削除`}
+                          >
+                            削除
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 ))
               )}
@@ -1265,6 +1515,7 @@ function App() {
               type="button"
               className="add-template-goal-button"
               onClick={() => {
+                setIsReanalyzingExisting(false)
                 setTemplateStep('input')
                 setTemplateError('')
                 setIsTemplateModalOpen(true)
@@ -1291,11 +1542,16 @@ function App() {
               <h2>
                 {templateStep === 'input'
                   ? '📋 テンプレートから目標を作成'
-                  : '🔍 読み取り結果の確認と修正'}
+                  : isReanalyzingExisting
+                    ? '🔍 文章の再解析結果を確認・反映'
+                    : '🔍 読み取り結果の確認と修正'}
               </h2>
               <button
                 className="close-button"
-                onClick={() => setIsTemplateModalOpen(false)}
+                onClick={() => {
+                  setIsTemplateModalOpen(false)
+                  setIsReanalyzingExisting(false)
+                }}
               >
                 ×
               </button>
@@ -1316,6 +1572,23 @@ function App() {
                   >
                     📝 テンプレート雛形を挿入
                   </button>
+                  {registeredGoal && (
+                    <button
+                      type="button"
+                      className="template-sample-btn secondary"
+                      onClick={() =>
+                        setTemplateRawText(
+                          reconstructTemplateText(
+                            registeredGoal,
+                            deliverableTasks,
+                            deliverableReflections
+                          )
+                        )
+                      }
+                    >
+                      📄 登録中の元文章を呼び出す
+                    </button>
+                  )}
                   {templateRawText && (
                     <button
                       type="button"
@@ -1688,7 +1961,434 @@ function App() {
                     disabled={!editedTemplateData.title.trim()}
                     onClick={handleConfirmTemplateGoal}
                   >
-                    ✓ この内容で目標を登録する
+                    {isReanalyzingExisting
+                      ? '✓ 変更内容を目標へ反映する'
+                      : '✓ この内容で目標を登録する'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── 登録済み目標・各月項目・元文章の編集モーダル ── */}
+      {isEditGoalOpen && editDraftGoal && (
+        <div className="modal-overlay">
+          <div className="template-modal edit-goal-modal">
+            <div className="form-header">
+              <h2>✏️ 目標・最初の文章を編集</h2>
+              <button
+                type="button"
+                className="close-button"
+                onClick={() => setIsEditGoalOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+
+            <p className="form-description">
+              タスク以外の目標設定や各月の目安をいつでも修正できます。登録済みのタスクや完了チェック、振り返りは消えずにそのまま維持されます。
+            </p>
+
+            {/* 編集モード切り替えタブ */}
+            <div className="confirm-nav-tabs edit-goal-tabs">
+              <button
+                type="button"
+                className={`confirm-nav-tab ${editTab === 'global' ? 'active' : ''}`}
+                onClick={() => setEditTab('global')}
+              >
+                🎯 全体目標を修正
+              </button>
+              {editDraftGoal.type === 'template' && (
+                <button
+                  type="button"
+                  className={`confirm-nav-tab ${editTab === 'stages' ? 'active' : ''}`}
+                  onClick={() => setEditTab('stages')}
+                >
+                  📅 1〜3ヶ月目を修正
+                </button>
+              )}
+              <button
+                type="button"
+                className={`confirm-nav-tab ${editTab === 'raw' ? 'active' : ''}`}
+                onClick={() => setEditTab('raw')}
+              >
+                📝 最初の文章を見る・修正
+              </button>
+            </div>
+
+            {/* タブ1：全体目標の編集（テンプレート／手動の両方に対応） */}
+            {editTab === 'global' && (
+              <div className="confirm-section global-tab-content">
+                <div className="confirm-grid">
+                  <label>
+                    目標タイトル（アプリ上部に表示）
+                    <input
+                      type="text"
+                      value={editDraftGoal.title}
+                      onChange={(e) =>
+                        setEditDraftGoal((prev) => ({
+                          ...prev,
+                          title: e.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+
+                  {editDraftGoal.type === 'template' ? (
+                    <>
+                      <label>
+                        ① 伸ばしたいスキル・分野
+                        <input
+                          type="text"
+                          value={editDraftGoal.skillGoal || ''}
+                          onChange={(e) =>
+                            setEditDraftGoal((prev) => ({
+                              ...prev,
+                              skillGoal: e.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+
+                      <label>
+                        ② 3ヶ月後のアウトプット目標
+                        <input
+                          type="text"
+                          value={editDraftGoal.outputGoal || ''}
+                          onChange={(e) =>
+                            setEditDraftGoal((prev) => ({
+                              ...prev,
+                              outputGoal: e.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+
+                      <label className="highlight-field">
+                        ③ BCC本サーバーへの活動報告目標
+                        <input
+                          type="text"
+                          value={editDraftGoal.serverGoal || ''}
+                          onChange={(e) =>
+                            setEditDraftGoal((prev) => ({
+                              ...prev,
+                              serverGoal: e.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+
+                      <label>
+                        最終期限（任意）
+                        <input
+                          type="text"
+                          placeholder="例：〜 12月31日"
+                          value={editDraftGoal.deadline || ''}
+                          onChange={(e) =>
+                            setEditDraftGoal((prev) => ({
+                              ...prev,
+                              deadline: e.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                    </>
+                  ) : (
+                    <>
+                      <label>
+                        制作物の数（1〜20）
+                        <input
+                          type="number"
+                          min="1"
+                          max="20"
+                          value={editDraftGoal.deliverableCount}
+                          onChange={(e) => {
+                            const nextCount = Math.min(
+                              20,
+                              Math.max(1, Number(e.target.value) || 1)
+                            )
+                            setEditDraftGoal((prev) => ({
+                              ...prev,
+                              deliverableCount: nextCount,
+                            }))
+                          }}
+                        />
+                      </label>
+
+                      <div className="deliverable-name-fields">
+                        <p>制作物の名前（任意）</p>
+                        {Array.from(
+                          { length: Number(editDraftGoal.deliverableCount) },
+                          (_, idx) => (
+                            <label key={idx}>
+                              制作物 {idx + 1}
+                              <input
+                                type="text"
+                                placeholder={`例：イラスト ${String(idx + 1).padStart(
+                                  2,
+                                  '0'
+                                )}`}
+                                value={editDraftGoal.deliverableNames?.[idx] || ''}
+                                onChange={(e) => {
+                                  const nextNames = [
+                                    ...(editDraftGoal.deliverableNames || []),
+                                  ]
+                                  nextNames[idx] = e.target.value
+                                  setEditDraftGoal((prev) => ({
+                                    ...prev,
+                                    deliverableNames: nextNames,
+                                  }))
+                                }}
+                              />
+                            </label>
+                          )
+                        )}
+                      </div>
+
+                      <label>
+                        目標期限（任意）
+                        <input
+                          type="date"
+                          value={editDraftGoal.deadline || ''}
+                          onChange={(e) =>
+                            setEditDraftGoal((prev) => ({
+                              ...prev,
+                              deadline: e.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+
+                      <label>
+                        目標の説明（任意）
+                        <textarea
+                          rows="3"
+                          placeholder="目標の詳細や、達成したいことを記入"
+                          value={editDraftGoal.description || ''}
+                          onChange={(e) =>
+                            setEditDraftGoal((prev) => ({
+                              ...prev,
+                              description: e.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                    </>
+                  )}
+                </div>
+
+                <div className="form-actions">
+                  <button
+                    type="button"
+                    className="cancel-button"
+                    onClick={() => setIsEditGoalOpen(false)}
+                  >
+                    キャンセル
+                  </button>
+                  <button
+                    type="button"
+                    className="create-button"
+                    disabled={!editDraftGoal.title.trim()}
+                    onClick={handleSaveEditedGoal}
+                  >
+                    ✓ 変更を保存する
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* タブ2：各月（1〜3ヶ月目）の目標項目を修正 */}
+            {editTab === 'stages' && editDraftGoal.type === 'template' && (
+              <div className="confirm-section stages-tab-content">
+                <div className="stages-list">
+                  {(editDraftGoal.stages || []).map((stage, sIdx) => (
+                    <div className="confirm-stage-card" key={sIdx}>
+                      <div className="stage-card-header">
+                        <div className="stage-card-title-group">
+                          <input
+                            type="text"
+                            className="stage-name-inline-input"
+                            value={
+                              editDraftGoal.deliverableNames?.[sIdx] ??
+                              `【${sIdx + 1}ヶ月目】`
+                            }
+                            onChange={(e) => {
+                              const nextNames = [
+                                ...(editDraftGoal.deliverableNames || []),
+                              ]
+                              nextNames[sIdx] = e.target.value
+                              setEditDraftGoal((prev) => ({
+                                ...prev,
+                                deliverableNames: nextNames,
+                              }))
+                            }}
+                            placeholder={`【${sIdx + 1}ヶ月目】`}
+                          />
+                        </div>
+                        <input
+                          type="text"
+                          className="stage-deadline-input"
+                          placeholder="期限（例: 〜 10月31日）"
+                          value={stage.periodText || ''}
+                          onChange={(e) => {
+                            const nextStages = [...editDraftGoal.stages]
+                            nextStages[sIdx] = {
+                              ...nextStages[sIdx],
+                              periodText: e.target.value,
+                            }
+                            setEditDraftGoal((prev) => ({
+                              ...prev,
+                              stages: nextStages,
+                            }))
+                          }}
+                        />
+                      </div>
+
+                      <div className="stage-fields-grid">
+                        <label>
+                          この時点でなりたい状態
+                          <input
+                            type="text"
+                            value={stage.targetState || ''}
+                            onChange={(e) => {
+                              const nextStages = [...editDraftGoal.stages]
+                              nextStages[sIdx] = {
+                                ...nextStages[sIdx],
+                                targetState: e.target.value,
+                              }
+                              setEditDraftGoal((prev) => ({
+                                ...prev,
+                                stages: nextStages,
+                              }))
+                            }}
+                          />
+                        </label>
+
+                        <label>
+                          数字の目安
+                          <input
+                            type="text"
+                            value={stage.targetNumber || ''}
+                            onChange={(e) => {
+                              const nextStages = [...editDraftGoal.stages]
+                              nextStages[sIdx] = {
+                                ...nextStages[sIdx],
+                                targetNumber: e.target.value,
+                              }
+                              setEditDraftGoal((prev) => ({
+                                ...prev,
+                                stages: nextStages,
+                              }))
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="form-actions">
+                  <button
+                    type="button"
+                    className="cancel-button"
+                    onClick={() => setIsEditGoalOpen(false)}
+                  >
+                    キャンセル
+                  </button>
+                  <button
+                    type="button"
+                    className="create-button"
+                    disabled={!editDraftGoal.title.trim()}
+                    onClick={handleSaveEditedGoal}
+                  >
+                    ✓ 変更を保存する
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* タブ3：登録した最初の文章を残してそこから修正 */}
+            {editTab === 'raw' && (
+              <div className="template-step-input">
+                <div className="raw-text-info-banner">
+                  <span>💡</span>
+                  <p>
+                    {registeredGoal?.rawTemplateText
+                      ? '目標を登録したときの最初の文章が保存されています。文章を直接修正して「再解析して更新」を押すと、完了済みのタスクチェックを引き継ぎながら変更を反映できます。'
+                      : '登録されている目標・タスクデータからテンプレート文章を自動復元しました。このまま修正して保存・再反映できます。'}
+                  </p>
+                </div>
+
+                <div className="template-toolbar">
+                  <button
+                    type="button"
+                    className="template-sample-btn"
+                    onClick={() => {
+                      const regenerated = reconstructTemplateText(
+                        { ...editDraftGoal, rawTemplateText: '' },
+                        deliverableTasks,
+                        deliverableReflections
+                      )
+                      setEditRawText(regenerated)
+                      setEditRawError('')
+                    }}
+                  >
+                    🔄 現在の目標・タスクから文章を最新化
+                  </button>
+                  {registeredGoal?.rawTemplateText && (
+                    <button
+                      type="button"
+                      className="template-sample-btn secondary"
+                      onClick={() => {
+                        setEditRawText(registeredGoal.rawTemplateText)
+                        setEditRawError('')
+                      }}
+                    >
+                      ↩ 登録時の文章に戻す
+                    </button>
+                  )}
+                </div>
+
+                <textarea
+                  className="template-textarea"
+                  rows="13"
+                  placeholder="ここにテンプレート文章が表示されます..."
+                  value={editRawText}
+                  onChange={(e) => {
+                    setEditRawText(e.target.value)
+                    if (editRawError) setEditRawError('')
+                  }}
+                />
+
+                {editRawError && (
+                  <p className="template-error-message">{editRawError}</p>
+                )}
+
+                <div className="form-actions edit-raw-actions">
+                  <button
+                    type="button"
+                    className="cancel-button"
+                    onClick={() => setIsEditGoalOpen(false)}
+                  >
+                    閉じる
+                  </button>
+                  <button
+                    type="button"
+                    className="save-raw-only-btn"
+                    disabled={!editRawText.trim()}
+                    onClick={handleSaveRawTextOnly}
+                  >
+                    💾 文章だけ保存（タスクは維持）
+                  </button>
+                  <button
+                    type="button"
+                    className="create-button"
+                    disabled={!editRawText.trim()}
+                    onClick={handleReparseFromEditRaw}
+                  >
+                    🔍 再解析して目標・タスクを更新 ➔
                   </button>
                 </div>
               </div>

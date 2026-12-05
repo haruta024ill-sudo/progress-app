@@ -239,10 +239,48 @@
   margin: 0;
 }
 
-/* ── 画像保存ボタン ── */
+/* ── 上部アクションバー ＆ 画像保存ボタン ── */
+.top-action-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.goal-quick-edit-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.edit-goal-quick-btn,
+.edit-raw-quick-btn {
+  padding: 10px 16px;
+  background: #ffffff;
+  color: var(--primary-dark);
+  border: 1.5px solid var(--primary-border);
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 900;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.03);
+}
+
+.edit-goal-quick-btn:hover,
+.edit-raw-quick-btn:hover {
+  background: var(--primary-light);
+  border-color: var(--primary);
+  transform: translateY(-1px);
+}
+
 .export-button {
   display: block;
-  margin: 0 0 16px auto;
+  margin: 0 0 0 auto;
   padding: 12px 22px;
   background: linear-gradient(135deg, var(--primary), var(--primary-dark));
   color: #ffffff;
@@ -945,8 +983,33 @@
   text-decoration: line-through;
 }
 
-.task-delete-button {
+.task-item-actions {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.task-edit-button {
+  padding: 5px 10px;
+  border: 1px solid var(--primary-border);
+  background: var(--primary-light);
+  color: var(--primary-dark);
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.task-edit-button:hover {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.task-delete-button {
   padding: 5px 10px;
   border: none;
   background: #fee2e2;
@@ -954,6 +1017,7 @@
   border-radius: 6px;
   font-size: 12px;
   font-weight: 700;
+  font-family: inherit;
   cursor: pointer;
   transition: all 0.2s;
 }
@@ -961,6 +1025,63 @@
 .task-delete-button:hover {
   background: #fca5a5;
   color: #991b1b;
+}
+
+.task-inline-edit {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.task-inline-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1.5px solid var(--primary);
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-main);
+  background: #ffffff;
+}
+
+.task-inline-input:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--primary-shadow);
+}
+
+.task-inline-save-btn {
+  padding: 6px 12px;
+  border: none;
+  border-radius: 8px;
+  background: var(--primary);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 900;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.task-inline-save-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.task-inline-cancel-btn {
+  padding: 6px 10px;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text-sub);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
 }
 
 /* ── 目標作成ボタン群 ── */
@@ -1154,24 +1275,39 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 12px;
 }
 
 .template-sample-btn {
   padding: 8px 16px;
-  background: #ecfdf5;
-  border: 1px solid #a7f3d0;
+  background: var(--primary-light);
+  border: 1px solid var(--primary-border);
   border-radius: 10px;
-  color: #065f46;
+  color: var(--primary-dark);
   font-size: 13px;
   font-weight: 700;
+  font-family: inherit;
   cursor: pointer;
   transition: all 0.2s;
 }
 
 .template-sample-btn:hover {
-  background: #d1fae5;
+  background: var(--primary-border);
   transform: translateY(-1px);
+}
+
+.template-sample-btn.secondary {
+  background: #ffffff;
+  border-color: var(--border-light);
+  color: var(--text-main);
+}
+
+.template-sample-btn.secondary:hover {
+  background: #f9fafb;
+  border-color: var(--primary-border);
+  color: var(--primary-dark);
 }
 
 .template-clear-btn {
@@ -2560,10 +2696,30 @@
     font-size: 13px;
   }
 
-  /* 画像保存ボタン */
+  /* 上部アクションバー・画像保存ボタン */
+  .top-action-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .goal-quick-edit-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .edit-goal-quick-btn,
+  .edit-raw-quick-btn {
+    padding: 10px 8px;
+    font-size: 12px;
+    min-height: 44px;
+    text-align: center;
+  }
+
   .export-button {
     width: 100%;
-    margin: 0 0 16px auto;
+    margin: 0;
     padding: 14px 20px;
     font-size: 15px;
     border-radius: 14px;
@@ -2824,6 +2980,31 @@
   .guide-step-png-btn {
     width: 100%;
     min-height: 46px;
+  }
+
+  .edit-goal-tabs {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .edit-raw-actions {
+    flex-direction: column;
+  }
+
+  .edit-raw-actions button {
+    width: 100%;
+    min-height: 46px;
+  }
+
+  .task-edit-button,
+  .task-delete-button {
+    min-height: 36px;
+    padding: 6px 10px;
+  }
+
+  .task-inline-input {
+    font-size: 16px;
+    min-height: 40px;
   }
 }
 
@@ -3324,4 +3505,88 @@
   width: 2px;
   height: 14px;
   background: #9ca3af;
+}
+
+/* ── 目標・最初の文章の編集モーダル ── */
+.edit-goal-modal {
+  max-width: 760px;
+}
+
+.edit-goal-tabs {
+  margin-top: 12px;
+  margin-bottom: 18px;
+}
+
+.stage-name-inline-input {
+  padding: 6px 12px;
+  border: 1.5px solid var(--primary-border);
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--text-main);
+  background: var(--primary-light);
+  width: 180px;
+}
+
+.stage-name-inline-input:focus {
+  outline: none;
+  border-color: var(--primary);
+  background: #ffffff;
+  box-shadow: 0 0 0 3px var(--primary-shadow);
+}
+
+.raw-text-info-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px;
+  background: var(--primary-light);
+  border: 1.5px solid var(--primary-border);
+  border-radius: 12px;
+  margin-bottom: 14px;
+}
+
+.raw-text-info-banner span {
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.raw-text-info-banner p {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--primary-dark);
+  line-height: 1.5;
+}
+
+.edit-raw-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.save-raw-only-btn {
+  padding: 12px 18px;
+  border: 1.5px solid var(--primary-border);
+  border-radius: 12px;
+  background: #ffffff;
+  color: var(--primary-dark);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.save-raw-only-btn:hover:not(:disabled) {
+  background: var(--primary-light);
+  border-color: var(--primary);
+  transform: translateY(-1px);
+}
+
+.save-raw-only-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
